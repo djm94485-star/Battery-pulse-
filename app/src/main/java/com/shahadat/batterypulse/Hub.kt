@@ -1,0 +1,42 @@
+package com.shahadat.batterypulse
+
+import android.content.Context
+import java.io.File
+
+/** Process-wide singletons: where the data lives, and the one shared shell. */
+object Hub {
+    lateinit var dataDir: String
+        private set
+    lateinit var scriptDir: String
+        private set
+    lateinit var shell: ShellSession
+        private set
+
+    private var ready = false
+
+    private val scripts = listOf("collector.sh", "overnight.sh", "ensure_collector.sh")
+
+    @Synchronized
+    fun init(context: Context) {
+        if (ready) return
+        val app = context.applicationContext
+        val data = File(app.filesDir, "batterypulse").apply { mkdirs() }
+        val dir = File(app.filesDir, "scripts").apply { mkdirs() }
+
+        // Copy the shell scripts out of the APK. Write to a temp file and rename, so a
+        // sampler that is already running never has its script rewritten under it.
+        for (name in scripts) {
+            val tmp = File(dir, "$name.new")
+            app.assets.open("scripts/$name").use { input ->
+                tmp.outputStream().use { out -> input.copyTo(out) }
+            }
+            tmp.setReadable(true, false)
+            tmp.renameTo(File(dir, name))
+        }
+
+        dataDir = data.absolutePath
+        scriptDir = dir.absolutePath
+        shell = ShellSession(dataDir, scriptDir)
+        ready = true
+    }
+}
